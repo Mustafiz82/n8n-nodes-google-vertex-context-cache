@@ -1,0 +1,22 @@
+{
+	"node": "n8n-nodes-google-vertex-context-cache.lmChatGoogleVertexAutoCache",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["AI"],
+	"subcategories": {
+		"AI": ["Language Models", "Root Nodes"],
+		"Language Models": ["Chat Models (Recommended)"]
+	},
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://docs.n8n.io/integrations/builtin/credentials/google/service-account/"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://docs.cloud.google.com/gemini/platform/models/capabilities/context-caching"
+			}
+		]
+	}
+}

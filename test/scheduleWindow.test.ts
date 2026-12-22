@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import {
+	ALL_WEEKDAYS,
+	isWithinScheduleWindow,
+} from '../nodes/LmChatGoogleVertexAutoCache/cache/scheduleWindow';
+
+describe('Schedule window evaluator', () => {
+	it('evaluates same-day windows accurately', () => {
+		const config = {
+			timezone: 'UTC',
+			startTime: '09:00',
+			endTime: '17:00',
+			activeDays: [...ALL_WEEKDAYS],
+		};
+
+		expect(isWithinScheduleWindow(config, new Date('2026-06-15T08:59:00Z'))).toBe(false);
+		expect(isWithinScheduleWindow(config, new Date('2026-06-15T09:00:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(config, new Date('2026-06-15T16:59:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(config, new Date('2026-06-15T17:00:00Z'))).toBe(false);
+	});
+
+	it('supports overnight wrap-around windows when start > end', () => {
+		const config = {
+			timezone: 'UTC',
+			startTime: '22:00',
+			endTime: '06:00',
+			activeDays: [...ALL_WEEKDAYS],
+		};
+
+		expect(isWithinScheduleWindow(config, new Date('2026-06-15T21:59:00Z'))).toBe(false);
+		expect(isWithinScheduleWindow(config, new Date('2026-06-15T22:00:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(config, new Date('2026-06-16T00:30:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(config, new Date('2026-06-16T05:59:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(config, new Date('2026-06-16T06:00:00Z'))).toBe(false);
+	});
+
+	it('handles non-DST (Asia/Dhaka) and DST (America/New_York) timezones', () => {
+		// Asia/Dhaka is UTC+6 year-round -> 03:30Z == 09:30 Dhaka
+		const dhakaConfig = {
+			timezone: 'Asia/Dhaka',
+			startTime: '09:00',
+			endTime: '10:00',
+			activeDays: [...ALL_WEEKDAYS],
+		};
+		expect(isWithinScheduleWindow(dhakaConfig, new Date('2026-06-15T03:30:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(dhakaConfig, new Date('2026-06-15T04:30:00Z'))).toBe(false);
+
+		// America/New_York: EDT (UTC-4) in July, EST (UTC-5) in January
+		const nyConfig = {
+			timezone: 'America/New_York',
+			startTime: '09:00',
+			endTime: '10:00',
+			activeDays: [...ALL_WEEKDAYS],
+		};
+		// 13:30Z in July = 09:30 EDT (active); 13:30Z in Jan = 08:30 EST (inactive)
+		expect(isWithinScheduleWindow(nyConfig, new Date('2026-07-15T13:30:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(nyConfig, new Date('2026-01-15T13:30:00Z'))).toBe(false);
+	});
+
+	it('filters by activeDays', () => {
+		// 2026-06-15 is Monday; 2026-06-14 is Sunday
+		const config = {
+			timezone: 'UTC',
+			startTime: '09:00',
+			endTime: '17:00',
+			activeDays: ['Mon', 'Wed', 'Fri'] as const,
+		};
+
+		expect(
+			isWithinScheduleWindow(
+				{ ...config, activeDays: [...config.activeDays] },
+				new Date('2026-06-15T12:00:00Z'),
+			),
+		).toBe(true);
+		expect(
+			isWithinScheduleWindow(
+				{ ...config, activeDays: [...config.activeDays] },
+				new Date('2026-06-14T12:00:00Z'),
+			),
+		).toBe(false);
+	});
+});
