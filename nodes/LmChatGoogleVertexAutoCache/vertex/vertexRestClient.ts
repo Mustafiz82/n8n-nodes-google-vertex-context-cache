@@ -56,6 +56,7 @@ export interface GenerateContentWithAutoCacheInput {
 	ttlSeconds: number;
 	minRemainingSeconds: number;
 	schedule?: ScheduleWindowConfig;
+	activeUntilMs?: number;
 	cacheLabel?: string;
 	cacheVersionKey?: string;
 	fallbackToUncached: boolean;
@@ -196,6 +197,7 @@ export async function generateContentWithAutoCache(
 		projectId: input.projectId,
 		region: input.region,
 		modelName: input.modelName,
+		activeUntilMs: input.activeUntilMs,
 		cachingMode: input.cachingMode,
 		ttlSeconds: input.ttlSeconds,
 		minRemainingSeconds: input.minRemainingSeconds,
@@ -254,6 +256,7 @@ export async function generateContentWithAutoCache(
 			region: input.region,
 			modelName: input.modelName,
 			cachingMode: input.cachingMode,
+			activeUntilMs: input.activeUntilMs,
 			ttlSeconds: input.ttlSeconds,
 			minRemainingSeconds: input.minRemainingSeconds,
 			schedule: input.schedule,

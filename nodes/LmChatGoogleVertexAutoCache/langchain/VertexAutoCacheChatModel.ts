@@ -39,6 +39,7 @@ export interface VertexAutoCacheChatModelConfig extends BaseChatModelParams {
     ttlSeconds: number;
     minRemainingSeconds: number;
     schedule?: ScheduleWindowConfig;
+    activeUntilMs?: number;
     cacheLabel?: string;
     cacheVersionKey?: string;
     fallbackToUncached: boolean;
@@ -230,6 +231,7 @@ export async function createVertexAutoCacheChatModel(
                 projectId: this.modelConfig.projectId,
                 region: this.modelConfig.region,
                 modelName: this.modelConfig.modelName,
+                activeUntilMs: this.modelConfig.activeUntilMs,
                 cachingMode: this.modelConfig.cachingMode,
                 ttlSeconds: this.modelConfig.ttlSeconds,
                 minRemainingSeconds: this.modelConfig.minRemainingSeconds,

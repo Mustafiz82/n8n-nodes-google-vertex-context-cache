@@ -19,7 +19,7 @@ import {
 } from './cacheKey';
 import { isWithinScheduleWindow, type ScheduleWindowConfig } from './scheduleWindow';
 
-export type CachingMode = 'off' | 'always' | 'scheduled';
+export type CachingMode = 'off' | 'always' | 'scheduled' | 'until';
 
 export interface ExplicitCacheEntry {
 	name: string;
@@ -38,6 +38,7 @@ export interface EnsureCacheInput {
 	ttlSeconds: number;
 	minRemainingSeconds: number;
 	schedule?: ScheduleWindowConfig;
+	activeUntilMs?: number;
 	cacheLabel?: string;
 	cacheVersionKey?: string;
 	fallbackToUncached: boolean;
@@ -56,6 +57,7 @@ export interface EnsureCacheResult {
 	status:
 		| 'mode_off'
 		| 'outside_schedule'
+		| 'until_expired'
 		| 'memory_hit'
 		| 'extended'
 		| 'remote_hit'
@@ -127,6 +129,36 @@ function modelMatches(
 		return false;
 	}
 	return remoteModel === expectedResource || remoteModel.endsWith(`/models/${modelName}`);
+}
+
+function computeEffectiveTtlSeconds(
+	requestedTtlSeconds: number,
+	activeUntilMs: number | undefined,
+	nowMs: number,
+): number {
+	const baseTtl = Math.max(60, Math.floor(requestedTtlSeconds));
+	if (typeof activeUntilMs !== 'number') {
+		return baseTtl;
+	}
+	const remainingUntilCutoff = Math.floor((activeUntilMs - nowMs) / 1000);
+	return Math.max(60, Math.min(baseTtl, remainingUntilCutoff));
+}
+
+function shouldExtendCache(
+	entry: ExplicitCacheEntry,
+	minRemainingSeconds: number,
+	activeUntilMs: number | undefined,
+	nowMs: number,
+): boolean {
+	const remainingSeconds = (entry.expireTimeMs - nowMs) / 1000;
+	if (remainingSeconds <= 0 || remainingSeconds >= minRemainingSeconds) {
+		return false;
+	}
+	// In "until" mode, don't extend if the cache already lasts past activeUntilMs
+	if (typeof activeUntilMs === 'number' && entry.expireTimeMs >= activeUntilMs - 5_000) {
+		return false;
+	}
+	return true;
 }
 
 export function isRecoverableCacheError(status: number, bodyText: string): boolean {
@@ -259,7 +291,8 @@ async function resolveCacheInternal(
 	nowMs: number,
 ): Promise<EnsureCacheResult> {
 	const fetchFn: FetchLike = input.fetchFn ?? fetch;
-	const ttlSeconds = Math.max(60, Math.floor(input.ttlSeconds));
+	const activeUntilMs = input.cachingMode === 'until' ? input.activeUntilMs : undefined;
+	const ttlSeconds = computeEffectiveTtlSeconds(input.ttlSeconds, activeUntilMs, nowMs);
 	const minRemainingSeconds = Math.max(0, Math.floor(input.minRemainingSeconds));
 
 	// 1. Check in-memory cache first
@@ -269,13 +302,7 @@ async function resolveCacheInternal(
 			const remainingSeconds = (memEntry.expireTimeMs - nowMs) / 1000;
 			if (remainingSeconds <= 0) {
 				memoryCacheMap.delete(fingerprint);
-			} else if (remainingSeconds >= minRemainingSeconds) {
-				return {
-					cacheName: memEntry.name,
-					fingerprint,
-					status: 'memory_hit',
-				};
-			} else {
+			} else if (shouldExtendCache(memEntry, minRemainingSeconds, activeUntilMs, nowMs)) {
 				const extended = await extendCacheTtl(
 					memEntry,
 					input.region,
@@ -292,6 +319,12 @@ async function resolveCacheInternal(
 					};
 				}
 				memoryCacheMap.delete(fingerprint);
+			} else {
+				return {
+					cacheName: memEntry.name,
+					fingerprint,
+					status: 'memory_hit',
+				};
 			}
 		}
 	}
@@ -325,8 +358,7 @@ async function resolveCacheInternal(
 
 	if (remoteMatch) {
 		memoryCacheMap.set(fingerprint, remoteMatch);
-		const remainingSeconds = (remoteMatch.expireTimeMs - nowMs) / 1000;
-		if (remainingSeconds > 0 && remainingSeconds < minRemainingSeconds) {
+		if (shouldExtendCache(remoteMatch, minRemainingSeconds, activeUntilMs, nowMs)) {
 			const extended = await extendCacheTtl(
 				remoteMatch,
 				input.region,
@@ -446,6 +478,12 @@ export async function ensureExplicitCache(input: EnsureCacheInput): Promise<Ensu
 	if (input.cachingMode === 'scheduled') {
 		if (!input.schedule || !isWithinScheduleWindow(input.schedule, new Date(nowMs))) {
 			return { fingerprint, status: 'outside_schedule' };
+		}
+	}
+
+	if (input.cachingMode === 'until') {
+		if (typeof input.activeUntilMs !== 'number' || nowMs >= input.activeUntilMs) {
+			return { fingerprint, status: 'until_expired' };
 		}
 	}
 

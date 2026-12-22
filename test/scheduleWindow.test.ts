@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it  } from 'vitest';
 import {
 	ALL_WEEKDAYS,
 	isWithinScheduleWindow,
+	parseDateTimeInTimezone,
 } from '../nodes/LmChatGoogleVertexAutoCache/cache/scheduleWindow';
 
 describe('Schedule window evaluator', () => {
@@ -78,5 +79,16 @@ describe('Schedule window evaluator', () => {
 				new Date('2026-06-14T12:00:00Z'),
 			),
 		).toBe(false);
+	});
+	it('parses wall-clock dateTime in IANA timezone and explicit ISO offsets accurately', () => {
+		// 2026-12-22 17:45:00 Asia/Kolkata (UTC+5:30) == 12:15:00Z
+		expect(parseDateTimeInTimezone('2026-12-22T17:45:00', 'Asia/Kolkata')).toBe(
+			Date.parse('2026-12-22T12:15:00Z'),
+		);
+		// Explicit offset passes straight through
+		expect(parseDateTimeInTimezone('2026-12-22T17:45:00+05:30', 'UTC')).toBe(
+			Date.parse('2026-12-22T12:15:00Z'),
+		);
+		expect(() => parseDateTimeInTimezone('2026-02-30T10:00:00', 'UTC')).toThrow();
 	});
 });

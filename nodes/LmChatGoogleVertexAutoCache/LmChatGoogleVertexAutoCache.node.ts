@@ -12,12 +12,11 @@ import {
 	type ISupplyDataFunctions,
 	type SupplyData,
 } from 'n8n-workflow';
-
-
 import { getVertexAccessToken } from './auth/googleServiceAccountAuth';
 import { type CachingMode } from './cache/cacheLifecycle';
 import {
 	ALL_WEEKDAYS,
+	parseDateTimeInTimezone,
 	parseTimeToMinutes,
 	type Weekday,
 } from './cache/scheduleWindow';
@@ -28,7 +27,7 @@ import {
 	type VertexSafetySetting,
 } from './vertex/vertexRestClient';
 
-interface GoogleApiCredentialData {
+interface GoogleServiceAccountCredentialData {
 	email?: string;
 	privateKey?: string;
 }
@@ -201,6 +200,12 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 						description:
 							'Use explicit caching only inside the configured day/time window; normal uncached calls outside',
 					},
+					{
+						name: 'One-Time (Until Date & Time)',
+						value: 'until',
+						description:
+							'Cache once until a specific date and time, then stop permanently without repeating',
+					},
 				],
 			},
 			{
@@ -215,7 +220,7 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 				description: 'Lifetime in seconds for newly created or extended explicit caches',
 				displayOptions: {
 					show: {
-						cachingMode: ['always', 'scheduled'],
+						cachingMode: ['always', 'scheduled', 'until'],
 					},
 				},
 			},
@@ -232,7 +237,7 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 					'Extend an active cache via PATCH when its remaining lifetime drops below this threshold',
 				displayOptions: {
 					show: {
-						cachingMode: ['always', 'scheduled'],
+						cachingMode: ['always', 'scheduled', 'until'],
 					},
 				},
 			},
@@ -242,11 +247,25 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 				type: 'string',
 				default: 'UTC',
 				required: true,
-				placeholder: 'Asia/Dhaka',
-				description: 'IANA timezone used to evaluate the scheduled caching window',
+				placeholder: 'Asia/Kolkata',
+				description: 'IANA timezone used to evaluate the caching window or expiration timestamp',
 				displayOptions: {
 					show: {
-						cachingMode: ['scheduled'],
+						cachingMode: ['scheduled', 'until'],
+					},
+				},
+			},
+			{
+				displayName: 'Cache Active Until',
+				name: 'activeUntil',
+				type: 'dateTime',
+				default: '',
+				required: true,
+				description:
+					'Date and time in the configured timezone when one-time explicit caching stops permanently',
+				displayOptions: {
+					show: {
+						cachingMode: ['until'],
 					},
 				},
 			},
@@ -455,12 +474,12 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 	};
 
 	methods = {
-        credentialTest: {
+		credentialTest: {
 			async googleVertexAutoCacheApiTest(
 				this: ICredentialTestFunctions,
 				credential: ICredentialsDecrypted,
 			): Promise<INodeCredentialTestResult> {
-				const creds = (credential.data ?? {}) as GoogleApiCredentialData;
+				const creds = (credential.data ?? {}) as GoogleServiceAccountCredentialData;
 				const email = creds.email?.trim() || '';
 				const privateKey = creds.privateKey || '';
 
@@ -475,7 +494,7 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 					await getVertexAccessToken({ email, privateKey }, { forceRefresh: true });
 					return {
 						status: 'OK',
-						message: 'Successfully authenticated with Google OAuth2 for Vertex AI.',
+						message: 'Connection tested successfully',
 					};
 				} catch (err) {
 					const message = err instanceof Error ? err.message : String(err);
@@ -491,7 +510,9 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 				this: ILoadOptionsFunctions,
 				filter?: string,
 			): Promise<INodeListSearchResult> {
-				const creds = (await this.getCredentials('googleApi')) as GoogleApiCredentialData;
+				const creds = (await this.getCredentials(
+					'googleVertexAutoCacheApi',
+				)) as GoogleServiceAccountCredentialData;
 				if (!creds.email || !creds.privateKey) {
 					return { results: [] };
 				}
@@ -539,11 +560,25 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 		},
 		loadOptions: {
 			async getModels(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-				const creds = (await this.getCredentials('googleApi')) as GoogleApiCredentialData;
-				const projectId =
-					(this.getNodeParameter('projectId', '', {
-						extractValue: true,
-					}) as string) || '';
+				let creds: GoogleServiceAccountCredentialData = {};
+				try {
+					creds = (await this.getCredentials(
+						'googleVertexAutoCacheApi',
+					)) as GoogleServiceAccountCredentialData;
+				} catch {
+					creds = {};
+				}
+
+				let projectId = '';
+				try {
+					projectId =
+						(this.getNodeParameter('projectId', '', {
+							extractValue: true,
+						}) as string) || '';
+				} catch {
+					projectId = '';
+				}
+
 				const region = (this.getNodeParameter('region', 'global') as string) || 'global';
 				const cachingMode = (this.getNodeParameter('cachingMode', 'off') as string) || 'off';
 
@@ -570,14 +605,16 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 	};
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
-		const rawCredentials = (await this.getCredentials('googleApi')) as GoogleApiCredentialData;
+		const rawCredentials = (await this.getCredentials(
+			'googleVertexAutoCacheApi',
+		)) as GoogleServiceAccountCredentialData;
 		const email = rawCredentials.email?.trim() || '';
 		const privateKey = rawCredentials.privateKey || '';
 
 		if (!email || !privateKey) {
 			throw new NodeOperationError(
 				this.getNode(),
-				'Google Service Account credential must include both email and privateKey.',
+				'Google Vertex Auto Cache API credential must include both Service Account Email and Private Key.',
 			);
 		}
 
@@ -617,6 +654,7 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 					activeDays: Weekday[];
 			  }
 			| undefined;
+		let activeUntilMs: number | undefined;
 
 		if (cachingMode === 'scheduled') {
 			const timezone =
@@ -635,6 +673,20 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 			}
 
 			schedule = { timezone, startTime, endTime, activeDays };
+		}
+
+		if (cachingMode === 'until') {
+			const timezone =
+				(this.getNodeParameter('timezone', itemIndex, 'UTC') as string).trim() || 'UTC';
+			const activeUntilRaw = (
+				this.getNodeParameter('activeUntil', itemIndex, '') as string
+			).trim();
+
+			try {
+				activeUntilMs = parseDateTimeInTimezone(activeUntilRaw, timezone);
+			} catch (err) {
+				throw new NodeOperationError(this.getNode(), err as Error);
+			}
 		}
 
 		const options = (this.getNodeParameter('options', itemIndex, {}) ?? {}) as Record<
@@ -658,6 +710,7 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 				? Math.max(0, minRemainingSeconds)
 				: 300,
 			schedule,
+			activeUntilMs,
 			cacheLabel: typeof options.cacheLabel === 'string' ? options.cacheLabel : undefined,
 			cacheVersionKey:
 				typeof options.cacheVersionKey === 'string' ? options.cacheVersionKey : undefined,

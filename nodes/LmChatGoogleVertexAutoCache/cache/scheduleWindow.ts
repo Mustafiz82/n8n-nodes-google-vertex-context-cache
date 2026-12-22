@@ -53,6 +53,103 @@ function tryCreateTimezoneFormatter(tz: string): Intl.DateTimeFormat | null {
 	}
 }
 
+function tryCreateDateTimeFormatter(tz: string): Intl.DateTimeFormat | null {
+	try {
+		return new Intl.DateTimeFormat('en-US', {
+			timeZone: tz,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit',
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit',
+			hourCycle: 'h23',
+		});
+	} catch {
+		return null;
+	}
+}
+
+function getTimezoneOffsetMs(utcMs: number, tz: string, formatter: Intl.DateTimeFormat): number {
+	const parts = formatter.formatToParts(new Date(utcMs));
+	let year = 0;
+	let month = 0;
+	let day = 0;
+	let hour = 0;
+	let minute = 0;
+	let second = 0;
+
+	for (const part of parts) {
+		if (part.type === 'year') year = Number(part.value);
+		if (part.type === 'month') month = Number(part.value);
+		if (part.type === 'day') day = Number(part.value);
+		if (part.type === 'hour') hour = Number(part.value) % 24;
+		if (part.type === 'minute') minute = Number(part.value);
+		if (part.type === 'second') second = Number(part.value);
+	}
+
+	const wallAsUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+	if (Number.isNaN(wallAsUtc)) {
+		throw new Error(`Unable to compute timezone offset for "${tz}".`);
+	}
+	return wallAsUtc - utcMs;
+}
+
+export function parseDateTimeInTimezone(dateTimeStr: string, timezone: string): number {
+	const trimmed = dateTimeStr.trim();
+	if (!trimmed) {
+		throw new Error('Cache Active Until date/time must not be empty.');
+	}
+
+	// If explicit offset or Z is present, parse directly as an exact UTC instant
+	if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
+		const parsed = Date.parse(trimmed);
+		if (Number.isNaN(parsed)) {
+			throw new Error(`Invalid Cache Active Until date/time "${dateTimeStr}".`);
+		}
+		return parsed;
+	}
+
+	// Otherwise interpret wall-clock YYYY-MM-DD[T ]HH:MM[:SS] in the configured IANA timezone
+	const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+	if (!match) {
+		throw new Error(
+			`Invalid Cache Active Until "${dateTimeStr}". Expected YYYY-MM-DDTHH:MM(:SS) or ISO-8601 timestamp.`,
+		);
+	}
+
+	const year = Number(match[1]);
+	const month = Number(match[2]);
+	const day = Number(match[3]);
+	const hour = Number(match[4]);
+	const minute = Number(match[5]);
+	const second = match[6] ? Number(match[6]) : 0;
+
+	const naiveUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+	const check = new Date(naiveUtcMs);
+	if (
+		check.getUTCFullYear() !== year ||
+		check.getUTCMonth() !== month - 1 ||
+		check.getUTCDate() !== day ||
+		check.getUTCHours() !== hour ||
+		check.getUTCMinutes() !== minute ||
+		check.getUTCSeconds() !== second
+	) {
+		throw new Error(`Invalid calendar date/time "${dateTimeStr}".`);
+	}
+
+	const tz = timezone.trim() || 'UTC';
+	const formatter = tryCreateDateTimeFormatter(tz);
+	if (!formatter) {
+		throw new Error(`Invalid IANA timezone "${timezone}".`);
+	}
+
+	const offset1 = getTimezoneOffsetMs(naiveUtcMs, tz, formatter);
+	const guessMs = naiveUtcMs - offset1;
+	const offset2 = getTimezoneOffsetMs(guessMs, tz, formatter);
+	return naiveUtcMs - offset2;
+}
+
 export function getTimePartsInTimezone(date: Date, timezone: string): TimePartsInTimezone {
 	const tz = timezone.trim() || 'UTC';
 	const formatter = tryCreateTimezoneFormatter(tz);

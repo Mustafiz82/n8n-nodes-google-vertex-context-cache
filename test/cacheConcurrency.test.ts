@@ -164,4 +164,72 @@ describe('Cache lifecycle concurrency deduplication & TTL extend', () => {
 		);
 		expect(JSON.parse(patchBody)).toEqual({ ttl: '3600s' });
 	});
+
+	it('caches until activeUntilMs with capped TTL, no PATCH refresh, and stops permanently after expiry', async () => {
+		let postBody: Record<string, unknown> | null = null;
+		let patchCalls = 0;
+
+		const mockFetch = vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
+			if (init?.method === 'GET') {
+				return {
+					ok: true,
+					status: 200,
+					statusText: 'OK',
+					text: async () => JSON.stringify({ cachedContents: [] }),
+				};
+			}
+			if (init?.method === 'POST') {
+				const body = JSON.parse(init.body || '{}') as Record<string, unknown>;
+				postBody = body;
+				return {
+					ok: true,
+					status: 200,
+					statusText: 'OK',
+					text: async () =>
+						JSON.stringify({
+							name: 'projects/proj/locations/global/cachedContents/until-1',
+							model: 'projects/proj/locations/global/publishers/google/models/gemini-3.5-flash-lite',
+							displayName: body.displayName,
+							expireTime: '2026-12-22T12:12:00.000Z',
+						}),
+				};
+			}
+			if (init?.method === 'PATCH') {
+				patchCalls += 1;
+			}
+			throw new Error(`Unexpected fetch: ${init?.method}`);
+		});
+
+		const t0 = Date.parse('2026-12-22T12:10:00.000Z');
+		const activeUntilMs = Date.parse('2026-12-22T12:12:00.000Z'); // 2 minutes from t0
+
+		const baseUntilInput = {
+			accessToken: 'tok',
+			projectId: 'proj',
+			region: 'global',
+			modelName: 'gemini-3.5-flash-lite',
+			cachingMode: 'until' as const,
+			ttlSeconds: 3600,
+			minRemainingSeconds: 300,
+			activeUntilMs,
+			fallbackToUncached: true,
+			systemInstruction: { parts: [{ text: 'Prompt' }] },
+			fetchFn: mockFetch,
+		};
+
+		// 1. At t0 -> creates cache capped to 120s (not 3600s)
+		const first = await ensureExplicitCache({ ...baseUntilInput, nowMs: t0 });
+		expect(first.status).toBe('created');
+		expect((postBody as Record<string, unknown> | null)?.ttl).toBe('120s');
+
+		// 2. At t0 + 90s (30s left < 300s minRemaining) -> reuses without PATCH because expireTime covers activeUntilMs
+		const second = await ensureExplicitCache({ ...baseUntilInput, nowMs: t0 + 90_000 });
+		expect(second.status).toBe('memory_hit');
+		expect(patchCalls).toBe(0);
+
+		// 3. At activeUntilMs -> permanently expired (never creates/uses cache again)
+		const after = await ensureExplicitCache({ ...baseUntilInput, nowMs: activeUntilMs });
+		expect(after.status).toBe('until_expired');
+		expect(after.cacheName).toBeUndefined();
+	});
 });
