@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
-import { AIMessage, type BaseMessage, type MessageContent } from '@langchain/core/messages';
+import type { AIMessage, BaseMessage, MessageContent } from '@langchain/core/messages';
+import { resolveLangChainCore } from './langchainResolver';
 import { sanitizeToolName } from '../schemas/toolSchemaConverter';
 import {
 	getThoughtSignature,
@@ -401,7 +402,8 @@ export function parseVertexResponseToAIMessage(
 		additionalKwargs[THOUGHT_SIGNATURES_KWARG] = signaturesByToolCallId;
 	}
 
-	const message = new AIMessage({
+	const { AIMessage: RuntimeAIMessage } = resolveLangChainCore();
+	const message = new RuntimeAIMessage({
 		content: textChunks.join(''),
 		tool_calls: toolCalls,
 		additional_kwargs: additionalKwargs,

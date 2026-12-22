@@ -1,5 +1,6 @@
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resolveLangChainCoreAsync } from '../nodes/LmChatGoogleVertexAutoCache/langchain/langchainResolver';
 import {
 	mapLangChainMessagesToVertex,
 	parseVertexResponseToAIMessage,
@@ -7,6 +8,10 @@ import {
 import { clearThoughtSignatureStore } from '../nodes/LmChatGoogleVertexAutoCache/langchain/thoughtSignatures';
 
 describe('Thought signatures, parallel tool calls & message mapping', () => {
+	beforeAll(async () => {
+		await resolveLangChainCoreAsync();
+	});
+
 	beforeEach(() => {
 		clearThoughtSignatureStore();
 	});

@@ -21,6 +21,6 @@
     "skipLibCheck": true,
     "outDir": "./dist/"
   },
-  "include": ["nodes/**/*", "nodes/**/*.json", "package.json"],
+  "include": ["credentials/**/*", "nodes/**/*", "nodes/**/*.json", "package.json"],
   "exclude": ["node_modules", "dist", "test"]
 }

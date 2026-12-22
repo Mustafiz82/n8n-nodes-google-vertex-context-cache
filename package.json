@@ -40,6 +40,9 @@
   "n8n": {
     "n8nNodesApiVersion": 1,
     "strict": true,
+    "credentials": [
+      "dist/credentials/GoogleVertexAutoCacheApi.credentials.js"
+    ],
     "nodes": [
       "dist/nodes/LmChatGoogleVertexAutoCache/LmChatGoogleVertexAutoCache.node.js"
     ]
