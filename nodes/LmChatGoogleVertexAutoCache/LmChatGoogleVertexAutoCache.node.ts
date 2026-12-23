@@ -16,7 +16,7 @@ import { getVertexAccessToken } from './auth/googleServiceAccountAuth';
 import { type CachingMode } from './cache/cacheLifecycle';
 import {
 	ALL_WEEKDAYS,
-	parseDateTimeInTimezone,
+	parse12HourDateTimeInTimezone,
 	parseTimeToMinutes,
 	type Weekday,
 } from './cache/scheduleWindow';
@@ -244,25 +244,68 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 			{
 				displayName: 'Timezone',
 				name: 'timezone',
-				type: 'string',
+				type: 'options',
 				default: 'UTC',
 				required: true,
-				placeholder: 'Asia/Kolkata',
 				description: 'IANA timezone used to evaluate the caching window or expiration timestamp',
 				displayOptions: {
 					show: {
 						cachingMode: ['scheduled', 'until'],
 					},
 				},
+				options: [
+					{ name: 'Africa/Cairo (UTC+02:00)', value: 'Africa/Cairo' },
+					{ name: 'Africa/Johannesburg (UTC+02:00)', value: 'Africa/Johannesburg' },
+					{ name: 'America/Chicago (US Central)', value: 'America/Chicago' },
+					{ name: 'America/Los_Angeles (US Pacific)', value: 'America/Los_Angeles' },
+					{ name: 'America/New_York (US Eastern)', value: 'America/New_York' },
+					{ name: 'America/Sao_Paulo (Brazil)', value: 'America/Sao_Paulo' },
+					{ name: 'America/Toronto (Canada Eastern)', value: 'America/Toronto' },
+					{ name: 'Asia/Bangkok (UTC+07:00)', value: 'Asia/Bangkok' },
+					{ name: 'Asia/Dhaka (Bangladesh, UTC+06:00)', value: 'Asia/Dhaka' },
+					{ name: 'Asia/Dubai (UAE, UTC+04:00)', value: 'Asia/Dubai' },
+					{ name: 'Asia/Hong_Kong (UTC+08:00)', value: 'Asia/Hong_Kong' },
+					{ name: 'Asia/Jakarta (UTC+07:00)', value: 'Asia/Jakarta' },
+					{ name: 'Asia/Karachi (Pakistan, UTC+05:00)', value: 'Asia/Karachi' },
+					{ name: 'Asia/Kolkata (India, UTC+05:30)', value: 'Asia/Kolkata' },
+					{ name: 'Asia/Riyadh (Saudi Arabia, UTC+03:00)', value: 'Asia/Riyadh' },
+					{ name: 'Asia/Seoul (Korea, UTC+09:00)', value: 'Asia/Seoul' },
+					{ name: 'Asia/Shanghai (China, UTC+08:00)', value: 'Asia/Shanghai' },
+					{ name: 'Asia/Singapore (UTC+08:00)', value: 'Asia/Singapore' },
+					{ name: 'Asia/Tokyo (Japan, UTC+09:00)', value: 'Asia/Tokyo' },
+					{ name: 'Australia/Sydney (Australia Eastern)', value: 'Australia/Sydney' },
+					{ name: 'Custom IANA Timezone...', value: '__custom__' },
+					{ name: 'Europe/Amsterdam (CET/CEST)', value: 'Europe/Amsterdam' },
+					{ name: 'Europe/Berlin (CET/CEST)', value: 'Europe/Berlin' },
+					{ name: 'Europe/London (UK, GMT/BST)', value: 'Europe/London' },
+					{ name: 'Europe/Paris (CET/CEST)', value: 'Europe/Paris' },
+					{ name: 'Pacific/Auckland (New Zealand)', value: 'Pacific/Auckland' },
+					{ name: 'UTC', value: 'UTC' },
+				],
 			},
 			{
-				displayName: 'Cache Active Until',
-				name: 'activeUntil',
-				type: 'dateTime',
+				displayName: 'Custom IANA Timezone',
+				name: 'customTimezone',
+				type: 'string',
 				default: '',
 				required: true,
-				description:
-					'Date and time in the configured timezone when one-time explicit caching stops permanently',
+				placeholder: 'America/Argentina/Buenos_Aires',
+				description: 'Enter any valid IANA timezone identifier',
+				displayOptions: {
+					show: {
+						cachingMode: ['scheduled', 'until'],
+						timezone: ['__custom__'],
+					},
+				},
+			},
+			{
+				displayName: 'End Date (YYYY-MM-DD)',
+				name: 'untilDate',
+				type: 'string',
+				default: '',
+				required: true,
+				placeholder: '2026-12-23',
+				description: 'Date in the configured timezone when caching stops permanently (YYYY-MM-DD)',
 				displayOptions: {
 					show: {
 						cachingMode: ['until'],
@@ -270,13 +313,65 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 				},
 			},
 			{
-				displayName: 'Start Time (24h HH:MM)',
+				displayName: 'End Hour (1–12)',
+				name: 'untilHour',
+				type: 'number',
+				default: 6,
+				required: true,
+				typeOptions: {
+					minValue: 1,
+					maxValue: 12,
+				},
+				description: '12-hour clock hour (1 to 12) when caching stops',
+				displayOptions: {
+					show: {
+						cachingMode: ['until'],
+					},
+				},
+			},
+			{
+				displayName: 'End Minute (0–59)',
+				name: 'untilMinute',
+				type: 'number',
+				default: 0,
+				required: true,
+				typeOptions: {
+					minValue: 0,
+					maxValue: 59,
+				},
+				description: 'Minute of the hour (0 to 59) when caching stops',
+				displayOptions: {
+					show: {
+						cachingMode: ['until'],
+					},
+				},
+			},
+			{
+				displayName: 'AM / PM',
+				name: 'untilAmPm',
+				type: 'options',
+				default: 'PM',
+				required: true,
+				description: 'Select AM or PM for the cutoff time',
+				displayOptions: {
+					show: {
+						cachingMode: ['until'],
+					},
+				},
+				options: [
+					{ name: 'AM', value: 'AM' },
+					{ name: 'PM', value: 'PM' },
+				],
+			},
+			{
+				displayName: 'Start Time',
 				name: 'startTime',
 				type: 'string',
-				default: '09:00',
+				default: '09:00 AM',
 				required: true,
-				placeholder: '09:00',
-				description: '24-hour window start time in the configured timezone',
+				placeholder: '09:00 AM',
+				description:
+					'Window start time in the configured timezone (supports 12h AM/PM like 09:00 AM or 24h like 09:00)',
 				displayOptions: {
 					show: {
 						cachingMode: ['scheduled'],
@@ -284,14 +379,14 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 				},
 			},
 			{
-				displayName: 'End Time (24h HH:MM)',
+				displayName: 'End Time',
 				name: 'endTime',
 				type: 'string',
-				default: '23:00',
+				default: '11:00 PM',
 				required: true,
-				placeholder: '23:00',
+				placeholder: '11:00 PM',
 				description:
-					'24-hour window end time; if earlier than Start Time, wraps overnight until this time',
+					'Window end time (supports 12h AM/PM or 24h); if earlier than Start Time, wraps overnight until this time',
 				displayOptions: {
 					show: {
 						cachingMode: ['scheduled'],
@@ -611,6 +706,15 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 		const email = rawCredentials.email?.trim() || '';
 		const privateKey = rawCredentials.privateKey || '';
 
+		const selectedTimezone =
+			(this.getNodeParameter('timezone', itemIndex, 'UTC') as string).trim() || 'UTC';
+		const timezone =
+			selectedTimezone === '__custom__'
+				? (this.getNodeParameter('customTimezone', itemIndex, 'UTC') as string).trim() || 'UTC'
+				: selectedTimezone;
+
+
+
 		if (!email || !privateKey) {
 			throw new NodeOperationError(
 				this.getNode(),
@@ -624,6 +728,8 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 		if (!projectId) {
 			throw new NodeOperationError(this.getNode(), 'Project ID must not be empty.');
 		}
+
+
 
 		const region =
 			(this.getNodeParameter('region', itemIndex, 'global') as string).trim() || 'global';
@@ -648,17 +754,17 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 
 		let schedule:
 			| {
-					timezone: string;
-					startTime: string;
-					endTime: string;
-					activeDays: Weekday[];
-			  }
+				timezone: string;
+				startTime: string;
+				endTime: string;
+				activeDays: Weekday[];
+			}
 			| undefined;
 		let activeUntilMs: number | undefined;
 
 		if (cachingMode === 'scheduled') {
-			const timezone =
-				(this.getNodeParameter('timezone', itemIndex, 'UTC') as string).trim() || 'UTC';
+			// const timezone =
+			// 	(this.getNodeParameter('timezone', itemIndex, 'UTC') as string).trim() || 'UTC';
 			const startTime = (this.getNodeParameter('startTime', itemIndex, '09:00') as string).trim();
 			const endTime = (this.getNodeParameter('endTime', itemIndex, '23:00') as string).trim();
 			const activeDays = this.getNodeParameter('activeDays', itemIndex, [
@@ -674,16 +780,20 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 
 			schedule = { timezone, startTime, endTime, activeDays };
 		}
-
 		if (cachingMode === 'until') {
-			const timezone =
-				(this.getNodeParameter('timezone', itemIndex, 'UTC') as string).trim() || 'UTC';
-			const activeUntilRaw = (
-				this.getNodeParameter('activeUntil', itemIndex, '') as string
-			).trim();
+			const untilDate = (this.getNodeParameter('untilDate', itemIndex, '') as string).trim();
+			const untilHour = Number(this.getNodeParameter('untilHour', itemIndex, 6));
+			const untilMinute = Number(this.getNodeParameter('untilMinute', itemIndex, 0));
+			const untilAmPm = this.getNodeParameter('untilAmPm', itemIndex, 'PM') as 'AM' | 'PM';
 
 			try {
-				activeUntilMs = parseDateTimeInTimezone(activeUntilRaw, timezone);
+				activeUntilMs = parse12HourDateTimeInTimezone(
+					untilDate,
+					untilHour,
+					untilMinute,
+					untilAmPm,
+					timezone,
+				);
 			} catch (err) {
 				throw new NodeOperationError(this.getNode(), err as Error);
 			}

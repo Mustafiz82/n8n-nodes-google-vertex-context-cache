@@ -25,11 +25,38 @@ export interface TimePartsInTimezone {
 
 const VALID_WEEKDAYS = new Set<string>(ALL_WEEKDAYS);
 
+function convert12HourTo24Hour(hour12: number, meridiem: string): number {
+	if (hour12 < 1 || hour12 > 12) {
+		throw new Error(`Invalid 12-hour value "${hour12}". Expected 1-12 with AM/PM.`);
+	}
+	const upper = meridiem.toUpperCase();
+	if (upper === 'AM') {
+		return hour12 === 12 ? 0 : hour12;
+	}
+	return hour12 === 12 ? 12 : hour12 + 12;
+}
+
 export function parseTimeToMinutes(timeStr: string, fieldName = 'time'): number {
 	const trimmed = timeStr.trim();
+
+	// 12-hour AM/PM format (e.g. "09:00 AM", "6:45 PM")
+	const amPmMatch = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(trimmed);
+	if (amPmMatch) {
+		const hour12 = Number(amPmMatch[1]);
+		const minutes = Number(amPmMatch[2]);
+		if (minutes < 0 || minutes > 59) {
+			throw new Error(`Invalid ${fieldName} "${timeStr}". Minutes must be 00-59.`);
+		}
+		const hours24 = convert12HourTo24Hour(hour12, amPmMatch[3]);
+		return hours24 * 60 + minutes;
+	}
+
+	// 24-hour HH:MM format
 	const match = /^(\d{2}):(\d{2})$/.exec(trimmed);
 	if (!match) {
-		throw new Error(`Invalid ${fieldName} "${timeStr}". Expected 24-hour HH:MM format.`);
+		throw new Error(
+			`Invalid ${fieldName} "${timeStr}". Expected AM/PM (e.g. 09:00 AM) or 24-hour HH:MM.`,
+		);
 	}
 	const hours = Number(match[1]);
 	const minutes = Number(match[2]);
@@ -110,20 +137,39 @@ export function parseDateTimeInTimezone(dateTimeStr: string, timezone: string): 
 		return parsed;
 	}
 
-	// Otherwise interpret wall-clock YYYY-MM-DD[T ]HH:MM[:SS] in the configured IANA timezone
-	const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
-	if (!match) {
-		throw new Error(
-			`Invalid Cache Active Until "${dateTimeStr}". Expected YYYY-MM-DDTHH:MM(:SS) or ISO-8601 timestamp.`,
-		);
-	}
+	let year: number;
+	let month: number;
+	let day: number;
+	let hour: number;
+	let minute: number;
+	let second: number;
 
-	const year = Number(match[1]);
-	const month = Number(match[2]);
-	const day = Number(match[3]);
-	const hour = Number(match[4]);
-	const minute = Number(match[5]);
-	const second = match[6] ? Number(match[6]) : 0;
+	// 12-hour AM/PM format (e.g. "2026-12-23 03:15 PM")
+	const amPmMatch =
+		/^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i.exec(trimmed);
+
+	if (amPmMatch) {
+		year = Number(amPmMatch[1]);
+		month = Number(amPmMatch[2]);
+		day = Number(amPmMatch[3]);
+		hour = convert12HourTo24Hour(Number(amPmMatch[4]), amPmMatch[7]);
+		minute = Number(amPmMatch[5]);
+		second = amPmMatch[6] ? Number(amPmMatch[6]) : 0;
+	} else {
+		// 24-hour format (e.g. "2026-12-23 15:15:00")
+		const match24 = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+		if (!match24) {
+			throw new Error(
+				`Invalid date/time "${dateTimeStr}". Expected "YYYY-MM-DD hh:mm AM/PM" or "YYYY-MM-DD HH:mm(:ss)".`,
+			);
+		}
+		year = Number(match24[1]);
+		month = Number(match24[2]);
+		day = Number(match24[3]);
+		hour = Number(match24[4]);
+		minute = Number(match24[5]);
+		second = match24[6] ? Number(match24[6]) : 0;
+	}
 
 	const naiveUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
 	const check = new Date(naiveUtcMs);
@@ -148,6 +194,31 @@ export function parseDateTimeInTimezone(dateTimeStr: string, timezone: string): 
 	const guessMs = naiveUtcMs - offset1;
 	const offset2 = getTimezoneOffsetMs(guessMs, tz, formatter);
 	return naiveUtcMs - offset2;
+}
+
+export function parse12HourDateTimeInTimezone(
+	dateStr: string,
+	hour12: number,
+	minute: number,
+	amPm: 'AM' | 'PM',
+	timezone: string,
+): number {
+	const cleanDate = dateStr.trim();
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+		throw new Error(`Invalid End Date "${dateStr}". Expected YYYY-MM-DD (e.g. 2026-12-23).`);
+	}
+	if (!Number.isInteger(hour12) || hour12 < 1 || hour12 > 12) {
+		throw new Error(`Invalid End Hour "${hour12}". Must be an integer from 1 to 12.`);
+	}
+	if (!Number.isInteger(minute) || minute < 0 || minute > 59) {
+		throw new Error(`Invalid End Minute "${minute}". Must be an integer from 0 to 59.`);
+	}
+	if (amPm !== 'AM' && amPm !== 'PM') {
+		throw new Error(`Invalid AM/PM value "${String(amPm)}". Expected AM or PM.`);
+	}
+
+	const mm = String(minute).padStart(2, '0');
+	return parseDateTimeInTimezone(`${cleanDate} ${hour12}:${mm} ${amPm}`, timezone);
 }
 
 export function getTimePartsInTimezone(date: Date, timezone: string): TimePartsInTimezone {

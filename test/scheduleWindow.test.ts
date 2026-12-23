@@ -1,7 +1,8 @@
-import { describe, expect, it  } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
 	ALL_WEEKDAYS,
 	isWithinScheduleWindow,
+	parse12HourDateTimeInTimezone,
 	parseDateTimeInTimezone,
 } from '../nodes/LmChatGoogleVertexAutoCache/cache/scheduleWindow';
 
@@ -23,7 +24,7 @@ describe('Schedule window evaluator', () => {
 	it('supports overnight wrap-around windows when start > end', () => {
 		const config = {
 			timezone: 'UTC',
-			startTime: '22:00',
+			startTime: '22:00',	
 			endTime: '06:00',
 			activeDays: [...ALL_WEEKDAYS],
 		};
@@ -90,5 +91,46 @@ describe('Schedule window evaluator', () => {
 			Date.parse('2026-12-22T12:15:00Z'),
 		);
 		expect(() => parseDateTimeInTimezone('2026-02-30T10:00:00', 'UTC')).toThrow();
+	});
+	it('supports 12-hour AM/PM format for both schedule windows and activeUntil', () => {
+		const amPmSchedule = {
+			timezone: 'Asia/Dhaka',
+			startTime: '06:30 PM',
+			endTime: '07:00 PM',
+			activeDays: [...ALL_WEEKDAYS],
+		};
+
+		// 12:45Z == 06:45 PM Asia/Dhaka (UTC+6)
+		expect(isWithinScheduleWindow(amPmSchedule, new Date('2026-12-22T12:45:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(amPmSchedule, new Date('2026-12-22T13:05:00Z'))).toBe(false);
+
+		// Overnight 12h AM/PM (10:00 PM -> 06:00 AM)
+		const overnightAmPm = {
+			timezone: 'UTC',
+			startTime: '10:00 PM',
+			endTime: '06:00 AM',
+			activeDays: [...ALL_WEEKDAYS],
+		};
+		expect(isWithinScheduleWindow(overnightAmPm, new Date('2026-12-22T23:30:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(overnightAmPm, new Date('2026-12-23T05:30:00Z'))).toBe(true);
+		expect(isWithinScheduleWindow(overnightAmPm, new Date('2026-12-23T06:30:00Z'))).toBe(false);
+
+		// activeUntil 12h AM/PM in Asia/Dhaka (06:50 PM == 12:50:00Z)
+		// 12-hour split UI fields (End Date + Hour 1-12 + Minute 0-59 + AM/PM)
+		expect(parse12HourDateTimeInTimezone('2026-12-23', 3, 15, 'PM', 'Asia/Dhaka')).toBe(
+			Date.parse('2026-12-23T09:15:00Z'),
+		);
+		expect(parse12HourDateTimeInTimezone('2026-12-23', 12, 0, 'AM', 'Asia/Dhaka')).toBe(
+			Date.parse('2026-12-22T18:00:00Z'),
+		);
+		expect(parse12HourDateTimeInTimezone('2026-12-23', 12, 30, 'PM', 'Asia/Dhaka')).toBe(
+			Date.parse('2026-12-23T06:30:00Z'),
+		);
+		expect(() =>
+			parse12HourDateTimeInTimezone('2026-02-30', 3, 15, 'PM', 'Asia/Dhaka'),
+		).toThrow();
+		expect(() =>
+			parse12HourDateTimeInTimezone('2026-12-23', 13, 0, 'PM', 'Asia/Dhaka'),
+		).toThrow();
 	});
 });
