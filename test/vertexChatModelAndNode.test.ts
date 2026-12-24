@@ -3,6 +3,7 @@ import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { AIMessage, HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { NodeConnectionTypes, NodeOperationError, type ISupplyDataFunctions } from 'n8n-workflow';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { GoogleVertexAutoCacheApi } from '../credentials/GoogleVertexAutoCacheApi.credentials';
 import { clearAccessTokenCache } from '../nodes/LmChatGoogleVertexAutoCache/auth/googleServiceAccountAuth';
 import { clearExplicitCacheMemory } from '../nodes/LmChatGoogleVertexAutoCache/cache/cacheLifecycle';
 import { createVertexAutoCacheChatModel } from '../nodes/LmChatGoogleVertexAutoCache/langchain/VertexAutoCacheChatModel';
@@ -124,7 +125,7 @@ describe('VertexAutoCacheChatModel & n8n sub-node', () => {
 		const tokenUsage = result.llmOutput?.tokenUsage as Record<string, number> | undefined;
 		expect(tokenUsage?.cachedContentTokenCount).toBe(4000);
 
-const aiMsg = (result.generations[0][0] as unknown as { message: AIMessage }).message;
+		const aiMsg = (result.generations[0][0] as unknown as { message: AIMessage }).message;
 		expect(aiMsg.tool_calls?.[0]).toMatchObject({
 			name: 'lookup_order',
 			args: { id: '42' },
@@ -132,9 +133,17 @@ const aiMsg = (result.generations[0][0] as unknown as { message: AIMessage }).me
 	});
 
 	it('node supplyData returns a BaseChatModel and validates required inputs', async () => {
+		const cred = new GoogleVertexAutoCacheApi();
+		expect(cred.name).toBe('googleVertexAutoCacheApi');
+		expect(cred.test?.request?.baseURL).toBe('https://www.googleapis.com');
+
 		const node = new LmChatGoogleVertexAutoCache();
 		expect(node.description.inputs).toEqual([]);
 		expect(node.description.outputs).toEqual([NodeConnectionTypes.AiLanguageModel]);
+
+		const modelProp = node.description.properties.find((p) => p.name === 'modelName');
+		expect(modelProp?.type).toBe('string');
+		expect(modelProp?.default).toBe('gemini-3.5-flash-lite');
 
 		const params: Record<string, unknown> = {
 			projectId: 'my-gcp-project',
@@ -167,6 +176,15 @@ const aiMsg = (result.generations[0][0] as unknown as { message: AIMessage }).me
 		expect(model instanceof BaseChatModel).toBe(true);
 		expect(model._llmType()).toBe('google_vertex_auto_cache');
 
+		params.cachingMode = 'until';
+		params.untilDate = '2026-12-24';
+		params.untilHour = 6;
+		params.untilMinute = 30;
+		params.untilAmPm = 'PM';
+		const untilSupplied = await node.supplyData.call(mockContext, 0);
+		expect((untilSupplied.response as BaseChatModel)._llmType()).toBe('google_vertex_auto_cache');
+
+		params.cachingMode = 'scheduled';
 		params.startTime = '99:99';
 		await expect(node.supplyData.call(mockContext, 0)).rejects.toThrow(NodeOperationError);
 	});

@@ -6,7 +6,6 @@ import {
 	type ILoadOptionsFunctions,
 	type INodeCredentialTestResult,
 	type INodeListSearchResult,
-	type INodePropertyOptions,
 	type INodeType,
 	type INodeTypeDescription,
 	type ISupplyDataFunctions,
@@ -21,7 +20,6 @@ import {
 	type Weekday,
 } from './cache/scheduleWindow';
 import { createVertexAutoCacheChatModel } from './langchain/VertexAutoCacheChatModel';
-import { listAvailableModels } from './vertex/models';
 import {
 	type ThinkingLevel,
 	type VertexSafetySetting,
@@ -152,29 +150,12 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 			{
 				displayName: 'Model Name or ID',
 				name: 'modelName',
-				type: 'options',
+				type: 'string',
 				default: 'gemini-3.5-flash-lite',
 				required: true,
+				placeholder: 'e.g. gemini-3.5-flash-lite',
 				description:
-					'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
-				typeOptions: {
-					loadOptionsMethod: 'getModels',
-					loadOptionsDependsOn: ['projectId.value', 'region', 'cachingMode'],
-				},
-			},
-			{
-				displayName: 'Custom Model ID',
-				name: 'customModelName',
-				type: 'string',
-				default: '',
-				required: true,
-				placeholder: 'gemini-3.8-flash',
-				description: 'Custom Vertex AI Gemini model ID to use',
-				displayOptions: {
-					show: {
-						modelName: ['__custom__'],
-					},
-				},
+					'Vertex AI Gemini model ID (e.g. gemini-3.5-flash-lite, gemini-2.5-flash, gemini-2.5-pro)',
 			},
 			{
 				displayName: 'Caching Mode',
@@ -653,50 +634,6 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 				return { results };
 			},
 		},
-		loadOptions: {
-			async getModels(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-				let creds: GoogleServiceAccountCredentialData = {};
-				try {
-					creds = (await this.getCredentials(
-						'googleVertexAutoCacheApi',
-					)) as GoogleServiceAccountCredentialData;
-				} catch {
-					creds = {};
-				}
-
-				let projectId = '';
-				try {
-					projectId =
-						(this.getNodeParameter('projectId', '', {
-							extractValue: true,
-						}) as string) || '';
-				} catch {
-					projectId = '';
-				}
-
-				const region = (this.getNodeParameter('region', 'global') as string) || 'global';
-				const cachingMode = (this.getNodeParameter('cachingMode', 'off') as string) || 'off';
-
-				let accessToken: string | undefined;
-				if (creds.email && creds.privateKey && projectId.trim()) {
-					try {
-						accessToken = await getVertexAccessToken({
-							email: creds.email,
-							privateKey: creds.privateKey,
-						});
-					} catch {
-						accessToken = undefined;
-					}
-				}
-
-				return listAvailableModels({
-					accessToken,
-					projectId,
-					region,
-					cachingMode,
-				});
-			},
-		},
 	};
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
@@ -705,15 +642,6 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 		)) as GoogleServiceAccountCredentialData;
 		const email = rawCredentials.email?.trim() || '';
 		const privateKey = rawCredentials.privateKey || '';
-
-		const selectedTimezone =
-			(this.getNodeParameter('timezone', itemIndex, 'UTC') as string).trim() || 'UTC';
-		const timezone =
-			selectedTimezone === '__custom__'
-				? (this.getNodeParameter('customTimezone', itemIndex, 'UTC') as string).trim() || 'UTC'
-				: selectedTimezone;
-
-
 
 		if (!email || !privateKey) {
 			throw new NodeOperationError(
@@ -729,18 +657,12 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 			throw new NodeOperationError(this.getNode(), 'Project ID must not be empty.');
 		}
 
-
-
 		const region =
 			(this.getNodeParameter('region', itemIndex, 'global') as string).trim() || 'global';
 
-		const selectedModel = (
+		const modelName = (
 			this.getNodeParameter('modelName', itemIndex, 'gemini-3.5-flash-lite') as string
 		).trim();
-		const modelName =
-			selectedModel === '__custom__'
-				? (this.getNodeParameter('customModelName', itemIndex, '') as string).trim()
-				: selectedModel;
 
 		if (!modelName) {
 			throw new NodeOperationError(this.getNode(), 'Model Name or ID must not be empty.');
@@ -752,21 +674,26 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 			this.getNodeParameter('minRemainingSeconds', itemIndex, 300),
 		);
 
+		const selectedTimezone =
+			(this.getNodeParameter('timezone', itemIndex, 'UTC') as string).trim() || 'UTC';
+		const timezone =
+			selectedTimezone === '__custom__'
+				? (this.getNodeParameter('customTimezone', itemIndex, 'UTC') as string).trim() || 'UTC'
+				: selectedTimezone;
+
 		let schedule:
 			| {
-				timezone: string;
-				startTime: string;
-				endTime: string;
-				activeDays: Weekday[];
-			}
+					timezone: string;
+					startTime: string;
+					endTime: string;
+					activeDays: Weekday[];
+			  }
 			| undefined;
 		let activeUntilMs: number | undefined;
 
 		if (cachingMode === 'scheduled') {
-			// const timezone =
-			// 	(this.getNodeParameter('timezone', itemIndex, 'UTC') as string).trim() || 'UTC';
-			const startTime = (this.getNodeParameter('startTime', itemIndex, '09:00') as string).trim();
-			const endTime = (this.getNodeParameter('endTime', itemIndex, '23:00') as string).trim();
+			const startTime = (this.getNodeParameter('startTime', itemIndex, '09:00 AM') as string).trim();
+			const endTime = (this.getNodeParameter('endTime', itemIndex, '11:00 PM') as string).trim();
 			const activeDays = this.getNodeParameter('activeDays', itemIndex, [
 				...ALL_WEEKDAYS,
 			]) as Weekday[];
@@ -780,6 +707,7 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 
 			schedule = { timezone, startTime, endTime, activeDays };
 		}
+
 		if (cachingMode === 'until') {
 			const untilDate = (this.getNodeParameter('untilDate', itemIndex, '') as string).trim();
 			const untilHour = Number(this.getNodeParameter('untilHour', itemIndex, 6));

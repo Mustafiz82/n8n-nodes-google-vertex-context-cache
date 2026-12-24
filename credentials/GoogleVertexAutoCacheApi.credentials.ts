@@ -1,4 +1,4 @@
-import type { Icon, ICredentialType, INodeProperties } from 'n8n-workflow';
+import type { Icon, ICredentialTestRequest, ICredentialType, INodeProperties } from 'n8n-workflow';
 
 export class GoogleVertexAutoCacheApi implements ICredentialType {
 	name = 'googleVertexAutoCacheApi';
@@ -35,4 +35,12 @@ export class GoogleVertexAutoCacheApi implements ICredentialType {
 			description: 'The private_key value from your Google Cloud Service Account JSON key',
 		},
 	];
+
+	test: ICredentialTestRequest = {
+		request: {
+			baseURL: 'https://www.googleapis.com',
+			url: '={{"/robot/v1/metadata/x509/" + ($credentials.email || "").trim().replace("@", "%40")}}',
+			method: 'GET',
+		},
+	};
 }
