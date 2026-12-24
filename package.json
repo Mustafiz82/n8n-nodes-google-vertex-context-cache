@@ -1,9 +1,16 @@
 {
   "name": "n8n-nodes-google-vertex-context-cache",
-  "version": "0.1.0",
-  "description": "Drop-in n8n Google Vertex Chat Model with automatic explicit context caching, schedule windows, and full AI Agent tool calling.",
+  "version": "0.1.1",
+  "description": "Drop-in n8n Google Vertex AI Gemini Chat Model with automatic explicit context caching, scheduled & one-time AM/PM windows, AI Agent tool calling, and Gemini 3 thoughtSignature support.",
   "license": "MIT",
-  "homepage": "https://github.com/Mustafiz82/n8n-nodes-google-vertex-context-cache",
+  "homepage": "https://github.com/Mustafiz82/n8n-nodes-google-vertex-context-cache#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mustafiz82/n8n-nodes-google-vertex-context-cache.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Mustafiz82/n8n-nodes-google-vertex-context-cache/issues"
+  },
   "author": {
     "name": "MD. Mustafiz Rahman",
     "email": "mustafiz8260@gmail.com"
@@ -19,7 +26,8 @@
     "auto-cache",
     "ai-agent",
     "chat-model",
-    "tool-calling"
+    "tool-calling",
+    "thought-signature"
   ],
   "engines": {
     "node": ">=22.22.0"
@@ -59,10 +67,5 @@
   },
   "peerDependencies": {
     "n8n-workflow": "*"
-  },
-  "peerDependenciesMeta": {
-    "@langchain/core": {
-      "optional": false
-    }
   }
 }
