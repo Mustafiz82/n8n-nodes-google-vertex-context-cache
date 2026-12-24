@@ -762,6 +762,7 @@ export class LmChatGoogleVertexAutoCache implements INodeType {
 			stopSequences: parseStopSequences(options.stopSequences),
 			thinkingLevel: thinkingLevelRaw,
 			safetySettings: tryParseSafetySettings(options.safetySettings),
+			supplyDataContext: this,
 			onWarning: (msg) => this.logger.warn(msg),
 		});
 
