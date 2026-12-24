@@ -32,5 +32,5 @@ jobs:
       - name: Update npm CLI for Trusted Publishing
         run: npm install -g npm@latest
 
-      - name: Publish to npm with provenance
-        run: npm publish --provenance --access public
+      - name: Stage publish to npm with provenance
+        run: npm stage publish --provenance --access public
